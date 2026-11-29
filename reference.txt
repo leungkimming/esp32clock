@@ -1,0 +1,42 @@
+https://learn.adafruit.com/adafruit-sht40-temperature-humidity-sensor/arduino
+
+https://adafruit.github.io/Adafruit_SHT4X/html/index.html
+
+https://github.com/adafruit/Adafruit_SHTC3
+
+https://easyelecmodule.com/product/pcf8563-pcf8563t-8563-module-rtc-breakout-board-for-arduino-arm/
+
+https://easyelecmodule.com/pcf8563-rtc-arduino-application/
+
+https://github.com/lewisxhe/PCF8563_Library/blob/master/src/pcf8563.h
+
+https://www.amazon.com/dp/B0HC2ZYKF2?lv=shuf&channelId=425&plpRedirect=mhFallback
+
+https://www.aliexpress.com/item/1005013073507949.html?src=google&src=google&albch=shopping&acnt=615-992-9880&isdl=y&slnk=&plac=&mtctp=&albbt=Google_7_shopping&aff_platform=google&aff_short_key=_oFgTQeV&gclsrc=aw.ds&albagn=888888&ds_e_adid=&ds_e_matchtype=&ds_e_device=c&ds_e_network=x&ds_e_product_group_id=&ds_e_product_id=zh1005013073507949&ds_e_product_merchant_id=5853605561&ds_e_product_country=HK&ds_e_product_language=zh&ds_e_product_channel=online&ds_e_product_store_id=&ds_url_v=2&albcp=23862223198&albag=&isSmbAutoCall=false&needSmbHouyi=false&gad_source=1&gad_campaignid=23857743536&gbraid=0AAAAA_TvRHqjr6OCTM_ZwzfnPAZvmCTAc&gclid=Cj0KCQiAiJXYBhD_ARIsAAx2AHngO2QfNvA7jWvNffQ3tT2kYs7hdcAeMZfAcMWi6BcupIm5tu_ojqsaAkUYEALw_wcB
+
+https://www.ebay.com/itm/178466040164?chn=ps&_trkparms=ispr%3D1&amdata=enc%3A1ZMlnW8gIQCioaK-8-PVPuQ22&norover=1&mkevt=1&mkrid=711-167022-008381-2&mkcid=2&itemid=178466040164&targetid=293946777986&device=c&mktype=pla&googleloc=9198246&poi=&campaignid=24455428045&mkgroupid=200740388286&rlsatarget=pla-293946777986&abcId=&merchantid=114154495&gad_source=1&gad_campaignid=24455428045&gbraid=0AAAAAD_QDh_4eA11ugpEhWO1Lnkvgx9Zx&gclid=Cj0KCQiAiJXYBhD_ARIsAAx2AHkg-f5-BsAEsHK7WgTHFpZkZu0n7kj7wivVGpT4hYhzv6BLDBJlKQwaAnm6EALw_wcB
+
+https://github.com/avishorp/TM1637/blob/master/TM1637Display.cpp
+
+https://gemini.google.com/app/d334e61d2146e31e?skid=07a9bdd0-2de9-4bf1-acc7-cc9f8bf58907
+
+Press Win + R, type taskschd.msc, and press Enter to open Task Scheduler.
+
+Click Create Task... in the right-hand Actions pane and name it Sync LED Clock.
+
+Under the General tab, select Run whether user is logged on or not (and check Hidden so no console window flashes on your screen).
+
+Under the Triggers tab, click New..., set Begin the task to At startup, and set Delay task for to 30 seconds (gives Windows time to finish its own NTP time sync and enumerate USB ports after boot).
+
+Under the Actions tab, click New...:
+
+Action: Start a program
+
+Program/script: powershell.exe
+
+Add arguments: -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Scripts\sync_clock.ps1"
+
+Under the Conditions tab, uncheck Start the task only if the computer is on AC power (useful if using a laptop) and click OK.
+
+
+

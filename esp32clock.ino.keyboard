@@ -1,0 +1,67 @@
+#include <Keyboard.h>
+// The onboard LED on the CJMCU Beetle (ATmega32U4) is connected to Pin 13
+const int ledPin = 13;
+unsigned long pctime = 0;
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+  pinMode(ledPin, OUTPUT);
+  Serial.println("Program started");
+  blink(1);
+  Keyboard.begin();
+  blink(2);
+  triggerKeyboardTimeSync();
+}
+
+void blink(int times) {
+  for (int i=times; i > 0; i--) {
+    digitalWrite(ledPin,HIGH);
+    delay(100);
+    digitalWrite(ledPin,LOW);
+    delay(100);
+  }
+  delay(300);
+}
+
+void checkSerialTimeSync() {
+  if (Serial.available() > 0) {
+    if (Serial.peek() == 'T') {
+      Serial.read(); // Consume 'T'
+      pctime = Serial.parseInt();
+      if (pctime >= 1700000000) { // Sanity check
+        // rtc.adjust(DateTime(pctime));
+      }
+    } else {
+      Serial.read(); // Clear stray bytes
+    }
+  }
+}
+
+void triggerKeyboardTimeSync() {
+  // Press Win + R
+  Keyboard.press(KEY_LEFT_GUI);
+  Keyboard.press('r');
+  delay(100);
+  Keyboard.releaseAll();
+  delay(500); // Wait for Run box to open
+
+  // Type PowerShell one-liner to find the Beetle's COM port and send Unix epoch time
+  Keyboard.print("powershell -w hidden -c \"$p=(Get-CimInstance Win32_SerialPort|?{$_.PNPDeviceID -match '2341'}).DeviceID;$s=new-Object System.IO.Ports.SerialPort $p,115200;$s.Open();$s.Write('T'+[int][double]::Parse((Get-Date -UFormat %s)));$s.Close()\"");
+  delay(100);
+  Keyboard.write(KEY_RETURN);
+  blink(3);
+}
+
+void loop() {
+  checkSerialTimeSync();
+  if (pctime == 0) {
+    delay(10000);
+    triggerKeyboardTimeSync();
+  } else {
+    Serial.print("Date returned:");
+    Serial.println(pctime);
+  }
+  blink(1);
+  delay(1000);
+}
