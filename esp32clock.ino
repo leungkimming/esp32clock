@@ -16,6 +16,7 @@ const int ledPin = 13;
 #define HIWONDER_ADDR 0x34
 #define HIWONDER_COMMAND_REG 0x64
 
+sensors_event_t humidity, temp;
 unsigned long pctime = 0;
 RTC_PCF8563 rtc;
 Adafruit_SHT4x sht4 = Adafruit_SHT4x();
@@ -40,15 +41,17 @@ uint8_t readSerialTimeSync() {
   if (Serial.available() > 0) {
     if (Serial.peek() == 'T') {
       Serial.read(); // Consume 'T'
-      pctime = Serial.parseInt();
-      return 1;
+      long receivedTime = Serial.parseInt();
+      if (receivedTime >= 1700000000L) {
+        pctime = (unsigned long)receivedTime;
+        return 1;
+      }
     } else {
       Serial.read(); // Clear stray bytes
     }
-    return 0;
   }
+  return 0;
 }
-
 void triggerKeyboardTimeSync() {
   // Press Win + R
   Keyboard.press(KEY_LEFT_GUI);
@@ -56,8 +59,8 @@ void triggerKeyboardTimeSync() {
   delay(100);
   Keyboard.releaseAll();
   delay(500); // Wait for Run box to open
-  // Type PowerShell one-liner to find the Beetle's COM port and send Unix epoch time
-  Keyboard.print("powershell -w hidden -c \"$p=(Get-CimInstance Win32_SerialPort|?{$_.PNPDeviceID -match '2341'}).DeviceID;$s=new-Object System.IO.Ports.SerialPort $p,115200;$s.Open();$s.Write('T'+[int][double]::Parse((Get-Date -UFormat %s)));$s.Close()\"");
+  // Keyboard.print("powershell -w hidden -c \"$p=(Get-CimInstance Win32_SerialPort|?{$_.PNPDeviceID -match '2341'}).DeviceID;$e=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+28800;$s=New-Object System.IO.Ports.SerialPort $p,115200;$s.Open();$s.Write('T'+$e);$s.Close()\"");
+  Keyboard.print("powershell -w hidden -c \"$p=(Get-CimInstance Win32_SerialPort|?{$_.PNPDeviceID -match '2341'}).DeviceID;$e=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+28800;$s=New-Object System.IO.Ports.SerialPort $p,115200;$s.Open();$s.Write('T'+$e);$s.Close()\"");
   delay(100);
   Keyboard.write(KEY_RETURN);
 }
@@ -105,7 +108,7 @@ void setup() {
   blink(1);
 
   // 2. Initialize TM1637 Display (Brightness: 0x00 to 0x07)
-  display.setBrightness(0x04);
+  display.setBrightness(0x00);
   display.clear();
   Serial.println("TM1637 set");
   blink(2);
@@ -150,6 +153,7 @@ void loop() {
   Serial.println(cmd);
   if (cmd == 1) {
     triggerKeyboardTimeSync();
+    delay(500);
     blink(1); 
   }
   // read time from PC after sync time event
@@ -159,32 +163,30 @@ void loop() {
       blink(2);
     }
   }
-  // Read sensors
+  // Adjust brightness
   DateTime now = rtc.now();
-  sensors_event_t humidity, temp;
-  sht4.getEvent(&humidity, &temp);
-
-  readSerialTimeSync();
-  Serial.print("Date returned:");
-  Serial.println(pctime);
+  display.setBrightness((now.hour() >= 7) ? 0x01 : 0x00);
 
   // ==========================================
-  // 1. DISPLAY TIME (HH:MM) for 10 seconds
+  // 1. GET & DISPLAY TIME (HH:MM) for 10 seconds
   // ==========================================
-  int displayTime = (now.hour() * 100) + now.minute();
-  
-  // Blink the center colon (0x40) every 500ms for 3 seconds
+  // Blink the center colon (0x40) every 500ms for 10 seconds
+  int displayTime;
+  uint8_t colonMask;
   for (int i = 0; i < 20; i++) {
-    uint8_t colonMask = (i % 2 == 0) ? 0x40 : 0x00;
+    now = rtc.now();
+    displayTime = (now.hour() * 100) + now.minute();
+    colonMask = (i % 2 == 0) ? 0x40 : 0x00;
     // showNumberDecEx(number, colon_bitmask, leading_zeros)
     display.showNumberDecEx(displayTime, colonMask, true);
     delay(500);
   }
 
   // ==========================================
-  // 2. DISPLAY TEMPERATURE (e.g., 25.4°) for 3 seconds
+  // 2. GET & DISPLAY TEMPERATURE (e.g., 25.4°) for 3 seconds
   // ==========================================
   // Multiply by 10 to get 3 digits (e.g., 25.4 -> 254), leaving 4th digit for '°'
+  sht4.getEvent(&humidity, &temp);
   int tempTenths = round(temp.temperature * 10);
   uint8_t tempData[4];
   tempData[0] = display.encodeDigit((tempTenths / 100) % 10);
@@ -195,8 +197,9 @@ void loop() {
   delay(3000);
 
   // ==========================================
-  // 3. DISPLAY HUMIDITY (e.g., 62.5H) for 3 seconds
+  // 3. GET & DISPLAY HUMIDITY (e.g., 62.5H) for 3 seconds
   // ==========================================
+  sht4.getEvent(&humidity, &temp);
   int humTenths = round(humidity.relative_humidity * 10);
   uint8_t humData[4];
   humData[0] = display.encodeDigit((humTenths / 100) % 10);

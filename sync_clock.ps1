@@ -4,7 +4,8 @@
 $portName = (Get-CimInstance Win32_SerialPort | Where-Object { $_.PNPDeviceID -match 'VID_2341|VID_303A' } | Select-Object -First 1).DeviceID
 
 if ($portName) {
-    $epoch = [int][double]::Parse((Get-Date -UFormat %s)) + (8 * 3600) # +8 hours for HKT
+    # Explicitly get true UTC epoch and add +8 hours for HKT
+    $epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + (8 * 3600)
     $port = New-Object System.IO.Ports.SerialPort $portName, 115200, None, 8, One
     $port.DtrEnable = $false   # Prevents resetting the board while it's running!
     $port.RtsEnable = $false
