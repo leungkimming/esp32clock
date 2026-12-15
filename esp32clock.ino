@@ -23,10 +23,65 @@ uint32_t lastSyncAttemptTime = 0;
 RTC_PCF8563 rtc;
 Adafruit_SHT4x sht4 = Adafruit_SHT4x();
 TM1637Display display(TM1637_CLK, TM1637_DIO);
+const uint32_t I2C_TIMEOUT_US = 25000;
 
 // Custom 7-segment characters for degree symbol (°) and 'H'
 const uint8_t SEG_DEGREE = SEG_A | SEG_B | SEG_F | SEG_G;               // °
 const uint8_t SEG_H      = SEG_B | SEG_C | SEG_E | SEG_F | SEG_G;       // H
+
+void recoverI2cDevices() {
+  Serial.println("I2C recovery");
+  Wire.begin();
+  Wire.setWireTimeout(I2C_TIMEOUT_US, true);
+  Wire.clearWireTimeoutFlag();
+
+  bool rtcReady = rtc.begin(&Wire);
+  bool rtcTimedOut = Wire.getWireTimeoutFlag();
+  Wire.clearWireTimeoutFlag();
+  if (rtcReady && !rtcTimedOut) {
+    rtc.start();
+    rtcTimedOut = Wire.getWireTimeoutFlag();
+    Wire.clearWireTimeoutFlag();
+  }
+
+  bool shtReady = sht4.begin(&Wire);
+  bool shtTimedOut = Wire.getWireTimeoutFlag();
+  if (shtReady && !shtTimedOut) {
+    sht4.setPrecision(SHT4X_HIGH_PRECISION);
+    sht4.setHeater(SHT4X_NO_HEATER);
+  }
+
+  if (!rtcReady || rtcTimedOut || !shtReady || shtTimedOut) {
+    Serial.println("I2C recovery incomplete");
+  }
+  Wire.clearWireTimeoutFlag();
+}
+
+bool readRtc(DateTime &now) {
+  Wire.clearWireTimeoutFlag();
+  now = rtc.now();
+  bool timedOut = Wire.getWireTimeoutFlag();
+  bool valid = now.year() >= 2000 && now.year() <= 2099 &&
+               now.month() >= 1 && now.month() <= 12 &&
+               now.day() >= 1 && now.day() <= 31 &&
+               now.hour() < 24 && now.minute() < 60 && now.second() < 60;
+  if (timedOut || !valid) {
+    recoverI2cDevices();
+    return false;
+  }
+  return true;
+}
+
+bool readSht4() {
+  Wire.clearWireTimeoutFlag();
+  bool readSucceeded = sht4.getEvent(&humidity, &temp);
+  bool timedOut = Wire.getWireTimeoutFlag();
+  if (!readSucceeded || timedOut) {
+    recoverI2cDevices();
+    return false;
+  }
+  return true;
+}
 
 
 void blink(int times) {
@@ -55,6 +110,10 @@ uint8_t readSerialTimeSync() {
   return 0;
 }
 void triggerKeyboardTimeSync() {
+  // Clear last result or corrupted data first.
+  while (Serial.available() > 0) {
+    Serial.read();
+  }
   // Press Win + R
   Keyboard.press(KEY_LEFT_GUI);
   Keyboard.press('r');
@@ -119,6 +178,7 @@ void setup() {
   //Wire.begin(I2C_SDA, I2C_SCL);
   // for CJMCU Beetle
   Wire.begin();
+  Wire.setWireTimeout(I2C_TIMEOUT_US, true);
   Serial.println("i2c begin");
   blink(3);
 
@@ -152,11 +212,13 @@ void setup() {
 void loop() {
   // check sync time event from Hi Wonder
   uint8_t cmd = 0; //readHiWonderCommand();
-  DateTime now = rtc.now();
-  uint32_t currentTime = now.unixtime();
-  bool syncOverdue = (lastTimeSync == 0 || currentTime - lastTimeSync > 86400UL) &&
+  DateTime now;
+  bool rtcAvailable = readRtc(now);
+  uint32_t currentTime = rtcAvailable ? now.unixtime() : 0;
+  bool syncOverdue = rtcAvailable &&
+                     (lastTimeSync == 0 || currentTime - lastTimeSync > 86400UL) &&
                      currentTime - lastSyncAttemptTime >= 3600UL;
-  if (cmd == 1 || syncOverdue) {
+  if (rtcAvailable && (cmd == 1 || syncOverdue)) {
     triggerKeyboardTimeSync();
     lastSyncAttemptTime = currentTime;
     delay(800);
@@ -166,14 +228,20 @@ void loop() {
   // read time from PC after sync time event
   if (readSerialTimeSync()) {
     if (pctime >= 1700000000) { // Sanity check
+      Wire.clearWireTimeoutFlag();
       rtc.adjust(DateTime(pctime));
-      lastTimeSync = (uint32_t)pctime;
-      blink(2);
+      if (Wire.getWireTimeoutFlag()) {
+        recoverI2cDevices();
+      } else {
+        lastTimeSync = (uint32_t)pctime;
+        blink(2);
+      }
     }
   }
   // Adjust brightness
-  now = rtc.now();
-  display.setBrightness((now.hour() >= 7) ? 0x02 : 0x00);
+  if (readRtc(now)) {
+    display.setBrightness((now.hour() >= 7) ? 0x02 : 0x00);
+  }
 
   // ==========================================
   // 1. GET & DISPLAY TIME (HH:MM) for 10 seconds
@@ -182,7 +250,9 @@ void loop() {
   int displayTime;
   uint8_t colonMask;
   for (int i = 0; i < 20; i++) {
-    now = rtc.now();
+    if (!readRtc(now)) {
+      break;
+    }
     displayTime = (now.hour() * 100) + now.minute();
     colonMask = (i % 2 == 0) ? 0x40 : 0x00;
     // showNumberDecEx(number, colon_bitmask, leading_zeros)
@@ -194,26 +264,28 @@ void loop() {
   // 2. GET & DISPLAY TEMPERATURE (e.g., 25.4°) for 3 seconds
   // ==========================================
   // Multiply by 10 to get 3 digits (e.g., 25.4 -> 254), leaving 4th digit for '°'
-  sht4.getEvent(&humidity, &temp);
-  int tempTenths = round(temp.temperature * 10);
-  uint8_t tempData[4];
-  tempData[0] = display.encodeDigit((tempTenths / 100) % 10);
-  tempData[1] = display.encodeDigit((tempTenths / 10) % 10) | 0x80; // 0x80 turns on decimal point if module supports it
-  tempData[2] = display.encodeDigit(tempTenths % 10);
-  tempData[3] = SEG_DEGREE;
-  display.setSegments(tempData);
-  delay(3000);
+  if (readSht4()) {
+    int tempTenths = round(temp.temperature * 10);
+    uint8_t tempData[4];
+    tempData[0] = display.encodeDigit((tempTenths / 100) % 10);
+    tempData[1] = display.encodeDigit((tempTenths / 10) % 10) | 0x80; // 0x80 turns on decimal point if module supports it
+    tempData[2] = display.encodeDigit(tempTenths % 10);
+    tempData[3] = SEG_DEGREE;
+    display.setSegments(tempData);
+    delay(3000);
+  }
 
   // ==========================================
   // 3. GET & DISPLAY HUMIDITY (e.g., 62.5H) for 3 seconds
   // ==========================================
-  sht4.getEvent(&humidity, &temp);
-  int humTenths = round(humidity.relative_humidity * 10);
-  uint8_t humData[4];
-  humData[0] = display.encodeDigit((humTenths / 100) % 10);
-  humData[1] = display.encodeDigit((humTenths / 10) % 10) | 0x80;
-  humData[2] = display.encodeDigit(humTenths % 10);
-  humData[3] = SEG_H;
-  display.setSegments(humData);
-  delay(3000);
+  if (readSht4()) {
+    int humTenths = round(humidity.relative_humidity * 10);
+    uint8_t humData[4];
+    humData[0] = display.encodeDigit((humTenths / 100) % 10);
+    humData[1] = display.encodeDigit((humTenths / 10) % 10) | 0x80;
+    humData[2] = display.encodeDigit(humTenths % 10);
+    humData[3] = SEG_H;
+    display.setSegments(humData);
+    delay(3000);
+  }
 }
