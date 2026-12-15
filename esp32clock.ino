@@ -18,6 +18,8 @@ const int ledPin = 13;
 
 sensors_event_t humidity, temp;
 unsigned long pctime = 0;
+uint32_t lastTimeSync = 0;
+uint32_t lastSyncAttemptTime = 0;
 RTC_PCF8563 rtc;
 Adafruit_SHT4x sht4 = Adafruit_SHT4x();
 TM1637Display display(TM1637_CLK, TM1637_DIO);
@@ -80,25 +82,25 @@ uint8_t readHiWonderCommand() {
   return 0;
 }
 
-void syncTime() {
-  // emulate usb keyboard to send PC commands to return date/time
-  int done = 0;
-  while (done == 0) { // repeat until success
-    triggerKeyboardTimeSync();
-    blink(1);
-    if (readSerialTimeSync()) {
-      blink(2);
-      if (pctime >= 1700000000) { // Sanity check
-        rtc.adjust(DateTime(pctime));
-        done = 1;
-        Serial.println("datetime set from PC");
-        blink(3);
-      }
-    } else {
-      delay(30000); // retry after 30 seconds
-    }
-  }
-}
+// void syncTime() {
+//   // emulate usb keyboard to send PC commands to return date/time
+//   int done = 0;
+//   while (done == 0) { // repeat until success
+//     triggerKeyboardTimeSync();
+//     blink(1);
+//     if (readSerialTimeSync()) {
+//       blink(2);
+//       if (pctime >= 1700000000) { // Sanity check
+//         rtc.adjust(DateTime(pctime));
+//         done = 1;
+//         Serial.println("datetime set from PC");
+//         blink(3);
+//       }
+//     } else {
+//       delay(30000); // retry after 30 seconds
+//     }
+//   }
+// }
 
 void setup() {
   // 1. Begin
@@ -149,23 +151,29 @@ void setup() {
 
 void loop() {
   // check sync time event from Hi Wonder
-  uint8_t cmd = readHiWonderCommand();
-  Serial.println(cmd);
-  if (cmd == 1) {
+  uint8_t cmd = 0; //readHiWonderCommand();
+  DateTime now = rtc.now();
+  uint32_t currentTime = now.unixtime();
+  bool syncOverdue = (lastTimeSync == 0 || currentTime - lastTimeSync > 86400UL) &&
+                     currentTime - lastSyncAttemptTime >= 3600UL;
+  if (cmd == 1 || syncOverdue) {
     triggerKeyboardTimeSync();
-    delay(500);
-    blink(1); 
+    lastSyncAttemptTime = currentTime;
+    delay(800);
+    blink(1);
+    Serial.println("triggered sync");
   }
   // read time from PC after sync time event
   if (readSerialTimeSync()) {
     if (pctime >= 1700000000) { // Sanity check
       rtc.adjust(DateTime(pctime));
+      lastTimeSync = (uint32_t)pctime;
       blink(2);
     }
   }
   // Adjust brightness
-  DateTime now = rtc.now();
-  display.setBrightness((now.hour() >= 7) ? 0x01 : 0x00);
+  now = rtc.now();
+  display.setBrightness((now.hour() >= 7) ? 0x02 : 0x00);
 
   // ==========================================
   // 1. GET & DISPLAY TIME (HH:MM) for 10 seconds
